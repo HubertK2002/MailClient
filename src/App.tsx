@@ -25,6 +25,7 @@ type EmailDetail = {
   to: string[]
   subject: string | null
   receivedAt: string
+  fetchStatus: string
   htmlBody: string | null
   textBody: string | null
   attachments: Attachment[]
@@ -55,6 +56,7 @@ const EMAIL_QUERY = gql`
       to
       subject
       receivedAt
+      fetchStatus
       htmlBody
       textBody
       attachments {
@@ -178,6 +180,13 @@ function EmailView({ id }: { id: string }) {
           </div>
         )}
       </header>
+
+      {email.fetchStatus === 'failed' && !email.htmlBody && !email.textBody && (
+        <p className="error pad">
+          Nie udało się pobrać treści tego maila (mógł zostać usunięty z Resenda
+          lub minęło 30 dni od odebrania).
+        </p>
+      )}
 
       {/* Treść maila renderujemy w izolowanym iframe (sandbox bez skryptów),
           żeby HTML z obcego maila nie mógł wykonać JS ani dobrać się do aplikacji. */}
