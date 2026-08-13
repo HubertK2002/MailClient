@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useQuery, gql } from 'urql'
+import Login from './Login'
+import { getToken, clearToken } from './auth'
 import './App.css'
 
 // --- Typy ---
@@ -31,10 +33,26 @@ type EmailDetail = {
   attachments: Attachment[]
 }
 
+type Mailbox = {
+  label: string
+  address: string
+}
+
+// Aktywna skrzynka: wszystkie / konkretny adres / pozostałe.
+type ActiveTab =
+  | { type: 'all' }
+  | { type: 'address'; address: string }
+  | { type: 'others' }
+
 // --- Zapytania GraphQL ---
 const EMAILS_QUERY = gql`
-  query Emails($search: String) {
-    emails(first: 50, search: $search) {
+  query Emails($search: String, $recipient: String, $recipientNotIn: [String!]) {
+    emails(
+      first: 50
+      search: $search
+      recipient: $recipient
+      recipientNotIn: $recipientNotIn
+    ) {
       data {
         id
         from
@@ -44,6 +62,15 @@ const EMAILS_QUERY = gql`
           id
         }
       }
+    }
+  }
+`
+
+const MAILBOXES_QUERY = gql`
+  query Mailboxes {
+    mailboxes {
+      label
+      address
     }
   }
 `
@@ -75,17 +102,93 @@ function formatDate(value: string): string {
   return isNaN(d.getTime()) ? value : d.toLocaleString()
 }
 
+function sameTab(a: ActiveTab, b: ActiveTab): boolean {
+  if (a.type !== b.type) return false
+  if (a.type === 'address' && b.type === 'address') return a.address === b.address
+  return true
+}
+
+// --- Pionowe, zwijane menu skrzynek (lewa kolumna) ---
+function MailboxNav({
+  mailboxes,
+  active,
+  onSelect,
+  collapsed,
+  onToggle,
+  onLogout,
+}: {
+  mailboxes: Mailbox[]
+  active: ActiveTab
+  onSelect: (tab: ActiveTab) => void
+  collapsed: boolean
+  onToggle: () => void
+  onLogout: () => void
+}) {
+  const item = (tab: ActiveTab, badge: string, label: string) => (
+    <button
+      key={label}
+      title={collapsed ? label : undefined}
+      className={sameTab(active, tab) ? 'nav-item active' : 'nav-item'}
+      onClick={() => onSelect(tab)}
+    >
+      <span className="nav-badge">{badge}</span>
+      {!collapsed && <span className="nav-label">{label}</span>}
+    </button>
+  )
+
+  return (
+    <nav className={collapsed ? 'nav collapsed' : 'nav'}>
+      <button
+        type="button"
+        className="nav-toggle"
+        onClick={onToggle}
+        title={collapsed ? 'Rozwiń menu' : 'Zwiń menu'}
+      >
+        {collapsed ? '☰' : '«'}
+      </button>
+
+      <div className="nav-items">
+        {item({ type: 'all' }, '📥', 'Wszystkie')}
+        {mailboxes.map((m) =>
+          item(
+            { type: 'address', address: m.address },
+            m.label.charAt(0).toUpperCase(),
+            m.label,
+          ),
+        )}
+        {item({ type: 'others' }, '📂', 'Pozostałe')}
+      </div>
+
+      <button type="button" className="nav-logout" onClick={onLogout} title="Wyloguj">
+        <span className="nav-badge">⎋</span>
+        {!collapsed && <span className="nav-label">Wyloguj</span>}
+      </button>
+    </nav>
+  )
+}
+
 function EmailList({
+  title,
+  activeTab,
+  allAddresses,
   selectedId,
   onSelect,
 }: {
+  title: string
+  activeTab: ActiveTab
+  allAddresses: string[]
   selectedId: string | null
   onSelect: (id: string) => void
 }) {
   const [search, setSearch] = useState('')
+
   const [result] = useQuery<{ emails: { data: EmailListItem[] } }>({
     query: EMAILS_QUERY,
-    variables: { search: search || null },
+    variables: {
+      search: search || null,
+      recipient: activeTab.type === 'address' ? activeTab.address : null,
+      recipientNotIn: activeTab.type === 'others' ? allAddresses : null,
+    },
   })
 
   const { data, fetching, error } = result
@@ -93,7 +196,7 @@ function EmailList({
   return (
     <aside className="sidebar">
       <div className="sidebar-head">
-        <h1>Skrzynka</h1>
+        <h1>{title}</h1>
         <input
           className="search"
           type="search"
@@ -103,8 +206,8 @@ function EmailList({
         />
       </div>
 
-      {fetching && <p className="muted">Ładowanie…</p>}
-      {error && <p className="error">Błąd: {error.message}</p>}
+      {fetching && <p className="muted pad">Ładowanie…</p>}
+      {error && <p className="error pad">Błąd: {error.message}</p>}
 
       <ul className="list">
         {data?.emails.data.map((email) => (
@@ -204,12 +307,71 @@ function EmailView({ id }: { id: string }) {
   )
 }
 
+const NAV_COLLAPSED_KEY = 'nav_collapsed'
+
 function App() {
+  const [authed, setAuthed] = useState<boolean>(() => !!getToken())
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [activeTab, setActiveTab] = useState<ActiveTab>({ type: 'all' })
+  const [collapsed, setCollapsed] = useState<boolean>(
+    () => localStorage.getItem(NAV_COLLAPSED_KEY) === '1',
+  )
+
+  const [mbResult] = useQuery<{ mailboxes: Mailbox[] }>({
+    query: MAILBOXES_QUERY,
+    pause: !authed,
+  })
+  const mailboxes = mbResult.data?.mailboxes ?? []
+  const allAddresses = mailboxes.map((m) => m.address)
+
+  if (!authed) {
+    return <Login onLoggedIn={() => setAuthed(true)} />
+  }
+
+  const logout = () => {
+    clearToken()
+    setSelectedId(null)
+    setAuthed(false)
+  }
+
+  const toggleNav = () => {
+    setCollapsed((c) => {
+      const next = !c
+      localStorage.setItem(NAV_COLLAPSED_KEY, next ? '1' : '0')
+      return next
+    })
+  }
+
+  const selectTab = (tab: ActiveTab) => {
+    setActiveTab(tab)
+    setSelectedId(null)
+  }
+
+  const title =
+    activeTab.type === 'all'
+      ? 'Wszystkie'
+      : activeTab.type === 'others'
+        ? 'Pozostałe'
+        : (mailboxes.find((m) => m.address === activeTab.address)?.label ??
+          activeTab.address)
 
   return (
-    <div className="app">
-      <EmailList selectedId={selectedId} onSelect={setSelectedId} />
+    <div className={collapsed ? 'app nav-collapsed' : 'app'}>
+      <MailboxNav
+        mailboxes={mailboxes}
+        active={activeTab}
+        onSelect={selectTab}
+        collapsed={collapsed}
+        onToggle={toggleNav}
+        onLogout={logout}
+      />
+      <EmailList
+        title={title}
+        activeTab={activeTab}
+        allAddresses={allAddresses}
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+      />
       <main className="main">
         {selectedId ? (
           <EmailView id={selectedId} />
