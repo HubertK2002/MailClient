@@ -1,32 +1,78 @@
-# React + TypeScript + Vite
+# HK Mail — klient (frontend)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Klient pocztowy (React + Vite + urql) do API **HK Mail** (osobne repo *MailApi*). Jedna aplikacja obsługuje admina i konta demo — widok dobiera się po zalogowaniu (typ konta).
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Wymagania
 
-## React Compiler
+- **Node.js 20+** i **npm** (na serwerze wystarczą do zbudowania; gotowe pliki to statyczny HTML/JS/CSS)
+- Serwer WWW do serwowania plików statycznych (**Nginx**, Apache, Caddy…)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+---
 
-## Expanding the Oxlint configuration
+## Konfiguracja
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
+Adres API ustawia się **przy budowaniu** (zmienna `VITE_*` wchodzi w bundla). Utwórz plik `.env` (albo `.env.production`):
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+```dotenv
+VITE_API_URL=https://api.twojadomena.pl
+```
+
+Klient dokleja do tego `/graphql`. Adres musi wskazywać na wdrożone API.
+
+---
+
+## Build
+
+```bash
+npm install
+npm run build      # tworzy katalog dist/ z gotowymi plikami
+```
+
+Wynik (`dist/`) to statyczna aplikacja — kopiujesz ją na serwer i serwujesz.
+
+---
+
+## Serwowanie (Nginx)
+
+Skopiuj `dist/` na serwer (np. `/var/www/hkmail-client`) i podaj jako root. Ważny jest **fallback do `index.html`** (to SPA):
+
+```nginx
+server {
+    listen 80;
+    server_name poczta.twojadomena.pl;
+    root /var/www/hkmail-client;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
 }
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+HTTPS: `sudo certbot --nginx -d poczta.twojadomena.pl`.
+
+> Pamiętaj, by w API (`config/cors.php`) dodać ten adres do `allowed_origins`.
+
+---
+
+## Aktualizacja
+
+```bash
+git pull
+npm install
+npm run build
+# skopiuj świeże dist/ na serwer (rsync/scp), np.:
+rsync -a --delete dist/ user@serwer:/var/www/hkmail-client/
+```
+
+---
+
+## Rozwój lokalny
+
+```bash
+npm run dev        # serwer deweloperski z HMR (domyślnie http://localhost:5174)
+```
+
+W dev `VITE_API_URL` bierze się z lokalnego `.env` (np. `http://localhost:8000`).

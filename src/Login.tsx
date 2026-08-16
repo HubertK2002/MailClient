@@ -110,11 +110,30 @@ export default function Login({
 
   const busy = loginState.fetching || unlockState.fetching || regState.fetching
 
+  const logo = (
+    <div className="login-logo" aria-hidden="true">
+      <svg
+        width="26"
+        height="26"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <rect x="3" y="5" width="18" height="14" rx="2.5" />
+        <path d="m3.5 7.5 8.5 5.5 8.5-5.5" />
+      </svg>
+    </div>
+  )
+
   // --- Ekran rejestracji konta demo (jeśli włączona) ---
   if (canRegister && view === 'register') {
     return (
       <div className="login-wrap">
         <form className="login-card" onSubmit={submitRegister}>
+          {logo}
           <h1>Konto testowe</h1>
           <p className="login-sub">
             Załóż tymczasową skrzynkę (ważną kilka dni) za pomocą tokenu dostępu.
@@ -175,8 +194,11 @@ export default function Login({
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={locked ? submitUnlock : submitLogin}>
-        <h1>Poczta</h1>
-        <p className="login-sub">Zaloguj się, aby zobaczyć skrzynkę</p>
+        {logo}
+        <h1>HK Mail</h1>
+        <p className="login-sub">
+          {locked ? 'Odblokuj konto kodem z emaila' : 'Zaloguj się, aby zobaczyć skrzynkę'}
+        </p>
 
         <label>
           Email
