@@ -7,7 +7,6 @@ type AuthResult = {
   status: 'ok' | 'invalid' | 'locked' | 'unlocked'
   token: string | null
   message: string | null
-  lockedUntil: string | null
 }
 
 const LOGIN = gql`
@@ -29,24 +28,53 @@ const UNLOCK = gql`
   }
 `
 
-export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
+const REGISTER = gql`
+  mutation Register($accessToken: String!, $name: String!, $password: String!) {
+    registerDemo(accessToken: $accessToken, name: $name, password: $password) {
+      status
+      token
+      message
+    }
+  }
+`
+
+export default function Login({
+  mode,
+  demoDomain,
+  demoPrefix,
+  onLoggedIn,
+}: {
+  mode: string
+  demoDomain: string | null
+  demoPrefix: string | null
+  onLoggedIn: () => void
+}) {
+  const isDemo = mode === 'demo'
+  const [view, setView] = useState<'login' | 'register'>('login')
+
+  // wspólne pola logowania
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [locked, setLocked] = useState(false)
+
+  // pola rejestracji demo
+  const [accessToken, setAccessToken] = useState('')
+  const [name, setName] = useState('')
+  const [regPassword, setRegPassword] = useState('')
+
   const [message, setMessage] = useState<string | null>(null)
+  const [ok, setOk] = useState(false)
 
   const [loginState, doLogin] = useMutation<{ login: AuthResult }>(LOGIN)
   const [unlockState, doUnlock] = useMutation<{ unlock: AuthResult }>(UNLOCK)
+  const [regState, doRegister] = useMutation<{ registerDemo: AuthResult }>(REGISTER)
 
   const submitLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     const res = await doLogin({ email, password })
     const r = res.data?.login
-    if (!r) {
-      setMessage('Błąd połączenia z serwerem.')
-      return
-    }
+    if (!r) return setMessage('Błąd połączenia z serwerem.')
     setMessage(r.message)
     if (r.status === 'ok' && r.token) {
       setToken(r.token)
@@ -60,10 +88,7 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
     e.preventDefault()
     const res = await doUnlock({ email, code })
     const r = res.data?.unlock
-    if (!r) {
-      setMessage('Błąd połączenia z serwerem.')
-      return
-    }
+    if (!r) return setMessage('Błąd połączenia z serwerem.')
     setMessage(r.message)
     if (r.status === 'unlocked') {
       setLocked(false)
@@ -71,8 +96,83 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
     }
   }
 
-  const busy = loginState.fetching || unlockState.fetching
+  const submitRegister = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const res = await doRegister({ accessToken, name, password: regPassword })
+    const r = res.data?.registerDemo
+    if (!r) return setMessage('Błąd połączenia z serwerem.')
+    setMessage(r.message)
+    setOk(r.status === 'ok')
+    if (r.status === 'ok' && r.token) {
+      setToken(r.token)
+      onLoggedIn()
+    }
+  }
 
+  const busy = loginState.fetching || unlockState.fetching || regState.fetching
+
+  // --- Ekran rejestracji (tylko demo) ---
+  if (isDemo && view === 'register') {
+    return (
+      <div className="login-wrap">
+        <form className="login-card" onSubmit={submitRegister}>
+          <h1>Konto testowe</h1>
+          <p className="login-sub">
+            Załóż tymczasową skrzynkę (ważną kilka dni) za pomocą tokenu dostępu.
+          </p>
+
+          <label>
+            Token dostępu
+            <input
+              type="text"
+              value={accessToken}
+              onChange={(e) => setAccessToken(e.target.value)}
+              required
+            />
+          </label>
+
+          <label>
+            Nazwa skrzynki
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value.toLowerCase())}
+              placeholder="np. jan.kowalski"
+              required
+            />
+          </label>
+          {name && demoDomain && (
+            <p className="login-sub">
+              Twój adres: <strong>{demoPrefix ?? ''}{name}@{demoDomain}</strong>
+            </p>
+          )}
+
+          <label>
+            Hasło
+            <input
+              type="password"
+              value={regPassword}
+              onChange={(e) => setRegPassword(e.target.value)}
+              autoComplete="new-password"
+              required
+            />
+          </label>
+
+          <button type="submit" disabled={busy}>
+            {busy ? '…' : 'Załóż konto'}
+          </button>
+
+          {message && <p className={ok ? 'login-msg' : 'login-msg warn'}>{message}</p>}
+
+          <button type="button" className="link" onClick={() => setView('login')}>
+            ← Mam już konto
+          </button>
+        </form>
+      </div>
+    )
+  }
+
+  // --- Ekran logowania (+ ewentualnie odblokowanie) ---
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={locked ? submitUnlock : submitLogin}>
@@ -133,6 +233,12 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
             }}
           >
             ← Wróć do logowania
+          </button>
+        )}
+
+        {isDemo && !locked && (
+          <button type="button" className="link" onClick={() => setView('register')}>
+            Nie masz konta? Załóż testowe →
           </button>
         )}
       </form>

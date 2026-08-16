@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, gql } from 'urql'
 import Login from './Login'
+import Compose from './Compose'
 import { getToken, clearToken } from './auth'
 import './App.css'
 
@@ -16,8 +17,10 @@ type Attachment = {
 type EmailListItem = {
   id: string
   from: string
+  to: string[]
   subject: string | null
   receivedAt: string
+  direction: string
   attachments: { id: string }[]
 }
 
@@ -27,6 +30,7 @@ type EmailDetail = {
   to: string[]
   subject: string | null
   receivedAt: string
+  direction: string
   fetchStatus: string
   htmlBody: string | null
   textBody: string | null
@@ -38,26 +42,43 @@ type Mailbox = {
   address: string
 }
 
-// Aktywna skrzynka: wszystkie / konkretny adres / pozostałe.
+type DemoAccount = {
+  id: string
+  address: string
+  createdAt: string
+  expiresAt: string | null
+  emailsCount: number
+}
+
+// Aktywna skrzynka: wszystkie / konkretny adres / pozostałe / wysłane.
 type ActiveTab =
   | { type: 'all' }
   | { type: 'address'; address: string }
   | { type: 'others' }
+  | { type: 'sent' }
 
 // --- Zapytania GraphQL ---
 const EMAILS_QUERY = gql`
-  query Emails($search: String, $recipient: String, $recipientNotIn: [String!]) {
+  query Emails(
+    $search: String
+    $recipient: String
+    $recipientNotIn: [String!]
+    $direction: String
+  ) {
     emails(
       first: 50
       search: $search
       recipient: $recipient
       recipientNotIn: $recipientNotIn
+      direction: $direction
     ) {
       data {
         id
         from
+        to
         subject
         receivedAt
+        direction
         attachments {
           id
         }
@@ -75,6 +96,51 @@ const MAILBOXES_QUERY = gql`
   }
 `
 
+const INSTANCE_QUERY = gql`
+  query Instance {
+    instance {
+      mode
+      demoDomain
+      demoPrefix
+    }
+  }
+`
+
+const ME_QUERY = gql`
+  query Me {
+    me {
+      type
+      demoAddress
+    }
+  }
+`
+
+const DEMO_ACCOUNTS_QUERY = gql`
+  query DemoAccounts {
+    demoAccounts {
+      id
+      address
+      createdAt
+      expiresAt
+      emailsCount
+    }
+  }
+`
+
+const DEMO_ACCOUNT_EMAILS_QUERY = gql`
+  query DemoAccountEmails($userId: ID!) {
+    demoAccountEmails(userId: $userId) {
+      id
+      from
+      subject
+      receivedAt
+      attachments {
+        id
+      }
+    }
+  }
+`
+
 const EMAIL_QUERY = gql`
   query Email($id: ID!) {
     email(id: $id) {
@@ -83,6 +149,7 @@ const EMAIL_QUERY = gql`
       to
       subject
       receivedAt
+      direction
       fetchStatus
       htmlBody
       textBody
@@ -116,6 +183,12 @@ function MailboxNav({
   collapsed,
   onToggle,
   onLogout,
+  demo,
+  accountAddress,
+  isAdmin,
+  demoAdminActive,
+  onOpenDemoAdmin,
+  onCompose,
 }: {
   mailboxes: Mailbox[]
   active: ActiveTab
@@ -123,12 +196,20 @@ function MailboxNav({
   collapsed: boolean
   onToggle: () => void
   onLogout: () => void
+  demo: boolean
+  accountAddress?: string | null
+  isAdmin: boolean
+  demoAdminActive: boolean
+  onOpenDemoAdmin: () => void
+  onCompose: () => void
 }) {
   const item = (tab: ActiveTab, badge: string, label: string) => (
     <button
       key={label}
       title={collapsed ? label : undefined}
-      className={sameTab(active, tab) ? 'nav-item active' : 'nav-item'}
+      className={
+        !demoAdminActive && sameTab(active, tab) ? 'nav-item active' : 'nav-item'
+      }
       onClick={() => onSelect(tab)}
     >
       <span className="nav-badge">{badge}</span>
@@ -147,16 +228,51 @@ function MailboxNav({
         {collapsed ? '☰' : '«'}
       </button>
 
+      {demo && !collapsed && accountAddress && (
+        <div className="nav-account" title={accountAddress}>
+          {accountAddress}
+        </div>
+      )}
+
+      <button
+        type="button"
+        className="nav-compose"
+        onClick={onCompose}
+        title={collapsed ? 'Napisz' : undefined}
+      >
+        <span className="nav-badge">✏️</span>
+        {!collapsed && <span className="nav-label">Napisz</span>}
+      </button>
+
       <div className="nav-items">
-        {item({ type: 'all' }, '📥', 'Wszystkie')}
-        {mailboxes.map((m) =>
-          item(
-            { type: 'address', address: m.address },
-            m.label.charAt(0).toUpperCase(),
-            m.label,
-          ),
+        {/* W trybie demo konto ma jedną skrzynkę — bez zakładek adresów. */}
+        {item({ type: 'all' }, '📥', demo ? 'Skrzynka' : 'Wszystkie')}
+        {!demo &&
+          mailboxes.map((m) =>
+            item(
+              { type: 'address', address: m.address },
+              m.label.charAt(0).toUpperCase(),
+              m.label,
+            ),
+          )}
+        {!demo && item({ type: 'others' }, '📂', 'Pozostałe')}
+        {item({ type: 'sent' }, '📤', 'Wysłane')}
+
+        {/* Osobna sekcja admina — podgląd kont demo, oddzielona od skrzynki. */}
+        {isAdmin && (
+          <>
+            <div className="nav-divider" />
+            <button
+              type="button"
+              title={collapsed ? 'Konta demo' : undefined}
+              className={demoAdminActive ? 'nav-item active' : 'nav-item'}
+              onClick={onOpenDemoAdmin}
+            >
+              <span className="nav-badge">👤</span>
+              {!collapsed && <span className="nav-label">Konta demo</span>}
+            </button>
+          </>
         )}
-        {item({ type: 'others' }, '📂', 'Pozostałe')}
       </div>
 
       <button type="button" className="nav-logout" onClick={onLogout} title="Wyloguj">
@@ -181,6 +297,7 @@ function EmailList({
   onSelect: (id: string) => void
 }) {
   const [search, setSearch] = useState('')
+  const isSent = activeTab.type === 'sent'
 
   const [result] = useQuery<{ emails: { data: EmailListItem[] } }>({
     query: EMAILS_QUERY,
@@ -188,7 +305,10 @@ function EmailList({
       search: search || null,
       recipient: activeTab.type === 'address' ? activeTab.address : null,
       recipientNotIn: activeTab.type === 'others' ? allAddresses : null,
+      direction: isSent ? 'outbound' : 'inbound',
     },
+    // Zawsze odświeżaj z sieci, żeby świeżo wysłany mail od razu był w „Wysłanych".
+    requestPolicy: 'cache-and-network',
   })
 
   const { data, fetching, error } = result
@@ -217,7 +337,9 @@ function EmailList({
             onClick={() => onSelect(email.id)}
           >
             <div className="item-top">
-              <span className="from">{email.from}</span>
+              <span className="from">
+                {isSent ? `do: ${email.to.join(', ')}` : email.from}
+              </span>
               <span className="date">{formatDate(email.receivedAt)}</span>
             </div>
             <div className="subject">
@@ -239,7 +361,13 @@ function EmailList({
   )
 }
 
-function EmailView({ id }: { id: string }) {
+function EmailView({
+  id,
+  onReply,
+}: {
+  id: string
+  onReply: (init: { to: string; subject: string }) => void
+}) {
   const [result] = useQuery<{ email: EmailDetail | null }>({
     query: EMAIL_QUERY,
     variables: { id },
@@ -255,7 +383,25 @@ function EmailView({ id }: { id: string }) {
   return (
     <section className="reader">
       <header className="reader-head">
-        <h2>{email.subject || '(bez tematu)'}</h2>
+        <div className="reader-title">
+          <h2>{email.subject || '(bez tematu)'}</h2>
+          {email.direction === 'inbound' && (
+            <button
+              type="button"
+              className="reply-btn"
+              onClick={() =>
+                onReply({
+                  to: email.from,
+                  subject: email.subject?.startsWith('Re:')
+                    ? email.subject
+                    : `Re: ${email.subject ?? ''}`,
+                })
+              }
+            >
+              ↩ Odpowiedz
+            </button>
+          )}
+        </div>
         <div className="meta">
           <div>
             <strong>Od:</strong> {email.from}
@@ -307,6 +453,105 @@ function EmailView({ id }: { id: string }) {
   )
 }
 
+// --- Panel admina: lista kont demo ---
+function DemoAccountsList({
+  selectedAccountId,
+  onSelectAccount,
+}: {
+  selectedAccountId: string | null
+  onSelectAccount: (account: DemoAccount) => void
+}) {
+  const [res] = useQuery<{ demoAccounts: DemoAccount[] }>({
+    query: DEMO_ACCOUNTS_QUERY,
+  })
+  const { data, fetching, error } = res
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-head">
+        <h1>Konta demo</h1>
+      </div>
+      {fetching && <p className="muted pad">Ładowanie…</p>}
+      {error && <p className="error pad">Błąd: {error.message}</p>}
+      <ul className="list">
+        {data?.demoAccounts.map((a) => (
+          <li
+            key={a.id}
+            className={a.id === selectedAccountId ? 'item active' : 'item'}
+            onClick={() => onSelectAccount(a)}
+          >
+            <div className="item-top">
+              <span className="from">{a.address}</span>
+              <span className="date">✉ {a.emailsCount}</span>
+            </div>
+            <div className="subject">
+              wygasa: {a.expiresAt ? formatDate(a.expiresAt) : '—'}
+            </div>
+          </li>
+        ))}
+        {data && data.demoAccounts.length === 0 && (
+          <li className="muted item">Brak kont demo.</li>
+        )}
+      </ul>
+    </aside>
+  )
+}
+
+// --- Panel admina: maile wybranego konta demo ---
+function DemoAccountEmails({
+  account,
+  onBack,
+  selectedId,
+  onSelect,
+}: {
+  account: DemoAccount
+  onBack: () => void
+  selectedId: string | null
+  onSelect: (id: string) => void
+}) {
+  const [res] = useQuery<{ demoAccountEmails: EmailListItem[] }>({
+    query: DEMO_ACCOUNT_EMAILS_QUERY,
+    variables: { userId: account.id },
+  })
+  const { data, fetching, error } = res
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-head">
+        <button type="button" className="link" onClick={onBack}>
+          ← Konta demo
+        </button>
+        <h1>{account.address}</h1>
+      </div>
+      {fetching && <p className="muted pad">Ładowanie…</p>}
+      {error && <p className="error pad">Błąd: {error.message}</p>}
+      <ul className="list">
+        {data?.demoAccountEmails.map((email) => (
+          <li
+            key={email.id}
+            className={email.id === selectedId ? 'item active' : 'item'}
+            onClick={() => onSelect(email.id)}
+          >
+            <div className="item-top">
+              <span className="from">{email.from}</span>
+              <span className="date">{formatDate(email.receivedAt)}</span>
+            </div>
+            <div className="subject">
+              {email.subject || '(bez tematu)'}
+              {email.attachments.length > 0 && (
+                <span className="clip"> 📎{email.attachments.length}</span>
+              )}
+            </div>
+          </li>
+        ))}
+        {data && data.demoAccountEmails.length === 0 && (
+          <li className="muted item">Brak maili.</li>
+        )}
+      </ul>
+    </aside>
+  )
+}
+
 const NAV_COLLAPSED_KEY = 'nav_collapsed'
 
 function App() {
@@ -316,21 +561,57 @@ function App() {
   const [collapsed, setCollapsed] = useState<boolean>(
     () => localStorage.getItem(NAV_COLLAPSED_KEY) === '1',
   )
+  const [adminView, setAdminView] = useState(false)
+  const [demoAccount, setDemoAccount] = useState<DemoAccount | null>(null)
+  const [composing, setComposing] = useState<{ to?: string; subject?: string } | null>(
+    null,
+  )
+
+  const [instRes] = useQuery<{
+    instance: { mode: string; demoDomain: string | null; demoPrefix: string | null }
+  }>({
+    query: INSTANCE_QUERY,
+  })
+  const mode = instRes.data?.instance.mode ?? 'private'
+  const demoDomain = instRes.data?.instance.demoDomain ?? null
+  const demoPrefix = instRes.data?.instance.demoPrefix ?? null
+  const isDemo = mode === 'demo'
 
   const [mbResult] = useQuery<{ mailboxes: Mailbox[] }>({
     query: MAILBOXES_QUERY,
-    pause: !authed,
+    pause: !authed || isDemo, // w demo nie ma zakładek adresów
   })
-  const mailboxes = mbResult.data?.mailboxes ?? []
+  const mailboxes = isDemo ? [] : (mbResult.data?.mailboxes ?? [])
   const allAddresses = mailboxes.map((m) => m.address)
 
+  const [meRes] = useQuery<{ me: { type: string; demoAddress: string | null } | null }>({
+    query: ME_QUERY,
+    pause: !authed,
+  })
+  const account = meRes.data?.me
+  const isAdmin = account?.type === 'admin'
+
+  if (instRes.fetching) {
+    return <p className="muted pad">Ładowanie…</p>
+  }
+
   if (!authed) {
-    return <Login onLoggedIn={() => setAuthed(true)} />
+    return (
+      <Login
+        mode={mode}
+        demoDomain={demoDomain}
+        demoPrefix={demoPrefix}
+        onLoggedIn={() => setAuthed(true)}
+      />
+    )
   }
 
   const logout = () => {
     clearToken()
     setSelectedId(null)
+    setActiveTab({ type: 'all' })
+    setAdminView(false)
+    setDemoAccount(null)
     setAuthed(false)
   }
 
@@ -345,15 +626,42 @@ function App() {
   const selectTab = (tab: ActiveTab) => {
     setActiveTab(tab)
     setSelectedId(null)
+    setAdminView(false)
+    setDemoAccount(null)
+  }
+
+  const openDemoAdmin = () => {
+    setAdminView(true)
+    setDemoAccount(null)
+    setSelectedId(null)
   }
 
   const title =
-    activeTab.type === 'all'
-      ? 'Wszystkie'
-      : activeTab.type === 'others'
-        ? 'Pozostałe'
-        : (mailboxes.find((m) => m.address === activeTab.address)?.label ??
-          activeTab.address)
+    activeTab.type === 'sent'
+      ? 'Wysłane'
+      : isDemo
+        ? 'Skrzynka'
+        : activeTab.type === 'all'
+          ? 'Wszystkie'
+          : activeTab.type === 'others'
+            ? 'Pozostałe'
+            : (mailboxes.find((m) => m.address === activeTab.address)?.label ??
+              activeTab.address)
+
+  const fromOptions = mailboxes.map((m) => m.address)
+  const fixedFrom = isDemo ? (account?.demoAddress ?? null) : null
+
+  const openCompose = (init: { to?: string; subject?: string } = {}) => {
+    setComposing(init)
+  }
+
+  const onSent = () => {
+    setComposing(null)
+    setAdminView(false)
+    setDemoAccount(null)
+    setSelectedId(null)
+    setActiveTab({ type: 'sent' })
+  }
 
   return (
     <div className={collapsed ? 'app nav-collapsed' : 'app'}>
@@ -364,21 +672,69 @@ function App() {
         collapsed={collapsed}
         onToggle={toggleNav}
         onLogout={logout}
+        demo={isDemo}
+        accountAddress={account?.demoAddress}
+        isAdmin={isAdmin}
+        demoAdminActive={adminView}
+        onOpenDemoAdmin={openDemoAdmin}
+        onCompose={() => openCompose()}
       />
-      <EmailList
-        title={title}
-        activeTab={activeTab}
-        allAddresses={allAddresses}
-        selectedId={selectedId}
-        onSelect={setSelectedId}
-      />
+
+      {adminView ? (
+        demoAccount ? (
+          <DemoAccountEmails
+            account={demoAccount}
+            onBack={() => {
+              setDemoAccount(null)
+              setSelectedId(null)
+            }}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+          />
+        ) : (
+          <DemoAccountsList
+            selectedAccountId={null}
+            onSelectAccount={(a) => {
+              setDemoAccount(a)
+              setSelectedId(null)
+            }}
+          />
+        )
+      ) : (
+        <EmailList
+          key={
+            activeTab.type === 'address' ? `addr:${activeTab.address}` : activeTab.type
+          }
+          title={title}
+          activeTab={activeTab}
+          allAddresses={allAddresses}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+        />
+      )}
+
       <main className="main">
         {selectedId ? (
-          <EmailView id={selectedId} />
+          <EmailView id={selectedId} onReply={openCompose} />
         ) : (
-          <p className="muted pad">Wybierz maila z listy.</p>
+          <p className="muted pad">
+            {adminView && !demoAccount
+              ? 'Wybierz konto demo.'
+              : 'Wybierz maila z listy.'}
+          </p>
         )}
       </main>
+
+      {composing && (
+        <Compose
+          fromOptions={fromOptions}
+          fixedFrom={fixedFrom}
+          initialTo={composing.to}
+          initialSubject={composing.subject}
+          onClose={() => setComposing(null)}
+          onSent={onSent}
+        />
+      )}
     </div>
   )
 }
