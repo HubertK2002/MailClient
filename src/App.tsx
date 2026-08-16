@@ -50,6 +50,16 @@ type DemoAccount = {
   emailsCount: number
 }
 
+type AbuseReport = {
+  id: string
+  reason: string
+  details: string | null
+  reportedEmailId: string | null
+  reporterContact: string | null
+  resolved: boolean
+  createdAt: string
+}
+
 // Aktywna skrzynka: wszystkie / konkretny adres / pozostałe / wysłane.
 type ActiveTab =
   | { type: 'all' }
@@ -99,7 +109,7 @@ const MAILBOXES_QUERY = gql`
 const INSTANCE_QUERY = gql`
   query Instance {
     instance {
-      mode
+      demoRegistrationEnabled
       demoDomain
       demoPrefix
     }
@@ -137,6 +147,20 @@ const DEMO_ACCOUNT_EMAILS_QUERY = gql`
       attachments {
         id
       }
+    }
+  }
+`
+
+const ABUSE_REPORTS_QUERY = gql`
+  query AbuseReports {
+    abuseReports {
+      id
+      reason
+      details
+      reportedEmailId
+      reporterContact
+      resolved
+      createdAt
     }
   }
 `
@@ -188,6 +212,8 @@ function MailboxNav({
   isAdmin,
   demoAdminActive,
   onOpenDemoAdmin,
+  reportsActive,
+  onOpenReports,
   onCompose,
 }: {
   mailboxes: Mailbox[]
@@ -201,6 +227,8 @@ function MailboxNav({
   isAdmin: boolean
   demoAdminActive: boolean
   onOpenDemoAdmin: () => void
+  reportsActive: boolean
+  onOpenReports: () => void
   onCompose: () => void
 }) {
   const item = (tab: ActiveTab, badge: string, label: string) => (
@@ -258,7 +286,7 @@ function MailboxNav({
         {!demo && item({ type: 'others' }, '📂', 'Pozostałe')}
         {item({ type: 'sent' }, '📤', 'Wysłane')}
 
-        {/* Osobna sekcja admina — podgląd kont demo, oddzielona od skrzynki. */}
+        {/* Osobna sekcja admina — oddzielona od skrzynki. */}
         {isAdmin && (
           <>
             <div className="nav-divider" />
@@ -270,6 +298,15 @@ function MailboxNav({
             >
               <span className="nav-badge">👤</span>
               {!collapsed && <span className="nav-label">Konta demo</span>}
+            </button>
+            <button
+              type="button"
+              title={collapsed ? 'Zgłoszenia' : undefined}
+              className={reportsActive ? 'nav-item active' : 'nav-item'}
+              onClick={onOpenReports}
+            >
+              <span className="nav-badge">🚩</span>
+              {!collapsed && <span className="nav-label">Zgłoszenia</span>}
             </button>
           </>
         )}
@@ -552,6 +589,79 @@ function DemoAccountEmails({
   )
 }
 
+// --- Panel admina: lista zgłoszeń nadużyć ---
+function ReportsList({
+  selectedReportId,
+  onSelect,
+}: {
+  selectedReportId: string | null
+  onSelect: (report: AbuseReport) => void
+}) {
+  const [res] = useQuery<{ abuseReports: AbuseReport[] }>({
+    query: ABUSE_REPORTS_QUERY,
+    requestPolicy: 'cache-and-network',
+  })
+  const { data, fetching, error } = res
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-head">
+        <h1>Zgłoszenia</h1>
+      </div>
+      {fetching && <p className="muted pad">Ładowanie…</p>}
+      {error && <p className="error pad">Błąd: {error.message}</p>}
+      <ul className="list">
+        {data?.abuseReports.map((r) => (
+          <li
+            key={r.id}
+            className={r.id === selectedReportId ? 'item active' : 'item'}
+            onClick={() => onSelect(r)}
+          >
+            <div className="item-top">
+              <span className="from">{r.reason}</span>
+              <span className="date">{formatDate(r.createdAt)}</span>
+            </div>
+            <div className="subject">
+              {r.reporterContact || 'bez kontaktu'}
+              {r.resolved && <span className="clip"> ✓</span>}
+            </div>
+          </li>
+        ))}
+        {data && data.abuseReports.length === 0 && (
+          <li className="muted item">Brak zgłoszeń.</li>
+        )}
+      </ul>
+    </aside>
+  )
+}
+
+// --- Panel admina: szczegóły zgłoszenia ---
+function ReportView({ report }: { report: AbuseReport }) {
+  return (
+    <section className="reader">
+      <header className="reader-head">
+        <div className="reader-title">
+          <h2>{report.reason}</h2>
+        </div>
+        <div className="meta">
+          <div>
+            <strong>Kontakt:</strong> {report.reporterContact || '—'}
+          </div>
+          <div>
+            <strong>Dot. wiadomości:</strong> {report.reportedEmailId || '—'}
+          </div>
+          <div>
+            <strong>Status:</strong>{' '}
+            {report.resolved ? 'obsłużone' : 'nieobsłużone'}
+          </div>
+          <div className="muted">{formatDate(report.createdAt)}</div>
+        </div>
+      </header>
+      <pre className="body-text">{report.details || '(brak szczegółów)'}</pre>
+    </section>
+  )
+}
+
 const NAV_COLLAPSED_KEY = 'nav_collapsed'
 
 function App() {
@@ -561,35 +671,41 @@ function App() {
   const [collapsed, setCollapsed] = useState<boolean>(
     () => localStorage.getItem(NAV_COLLAPSED_KEY) === '1',
   )
-  const [adminView, setAdminView] = useState(false)
+  const [adminView, setAdminView] = useState<'demo' | 'reports' | null>(null)
   const [demoAccount, setDemoAccount] = useState<DemoAccount | null>(null)
+  const [selectedReport, setSelectedReport] = useState<AbuseReport | null>(null)
   const [composing, setComposing] = useState<{ to?: string; subject?: string } | null>(
     null,
   )
 
   const [instRes] = useQuery<{
-    instance: { mode: string; demoDomain: string | null; demoPrefix: string | null }
+    instance: {
+      demoRegistrationEnabled: boolean
+      demoDomain: string | null
+      demoPrefix: string | null
+    }
   }>({
     query: INSTANCE_QUERY,
   })
-  const mode = instRes.data?.instance.mode ?? 'private'
+  const demoRegistrationEnabled = instRes.data?.instance.demoRegistrationEnabled ?? false
   const demoDomain = instRes.data?.instance.demoDomain ?? null
   const demoPrefix = instRes.data?.instance.demoPrefix ?? null
-  const isDemo = mode === 'demo'
 
-  const [mbResult] = useQuery<{ mailboxes: Mailbox[] }>({
-    query: MAILBOXES_QUERY,
-    pause: !authed || isDemo, // w demo nie ma zakładek adresów
-  })
-  const mailboxes = isDemo ? [] : (mbResult.data?.mailboxes ?? [])
-  const allAddresses = mailboxes.map((m) => m.address)
-
+  // Widok zależy od typu ZALOGOWANEGO konta, nie od instancji.
   const [meRes] = useQuery<{ me: { type: string; demoAddress: string | null } | null }>({
     query: ME_QUERY,
     pause: !authed,
   })
   const account = meRes.data?.me
   const isAdmin = account?.type === 'admin'
+  const isDemo = account?.type === 'demo'
+
+  const [mbResult] = useQuery<{ mailboxes: Mailbox[] }>({
+    query: MAILBOXES_QUERY,
+    pause: !isAdmin, // zakładki adresów tylko dla admina
+  })
+  const mailboxes = isAdmin ? (mbResult.data?.mailboxes ?? []) : []
+  const allAddresses = mailboxes.map((m) => m.address)
 
   if (instRes.fetching) {
     return <p className="muted pad">Ładowanie…</p>
@@ -598,7 +714,7 @@ function App() {
   if (!authed) {
     return (
       <Login
-        mode={mode}
+        canRegister={demoRegistrationEnabled}
         demoDomain={demoDomain}
         demoPrefix={demoPrefix}
         onLoggedIn={() => setAuthed(true)}
@@ -606,12 +722,18 @@ function App() {
     )
   }
 
+  // Po zalogowaniu czekamy, aż poznamy typ konta — żeby nie mrugnąć złym widokiem.
+  if (meRes.fetching && !account) {
+    return <p className="muted pad">Ładowanie…</p>
+  }
+
   const logout = () => {
     clearToken()
     setSelectedId(null)
     setActiveTab({ type: 'all' })
-    setAdminView(false)
+    setAdminView(null)
     setDemoAccount(null)
+    setSelectedReport(null)
     setAuthed(false)
   }
 
@@ -626,14 +748,23 @@ function App() {
   const selectTab = (tab: ActiveTab) => {
     setActiveTab(tab)
     setSelectedId(null)
-    setAdminView(false)
+    setAdminView(null)
     setDemoAccount(null)
+    setSelectedReport(null)
   }
 
   const openDemoAdmin = () => {
-    setAdminView(true)
+    setAdminView('demo')
     setDemoAccount(null)
     setSelectedId(null)
+    setSelectedReport(null)
+  }
+
+  const openReports = () => {
+    setAdminView('reports')
+    setSelectedReport(null)
+    setSelectedId(null)
+    setDemoAccount(null)
   }
 
   const title =
@@ -657,8 +788,9 @@ function App() {
 
   const onSent = () => {
     setComposing(null)
-    setAdminView(false)
+    setAdminView(null)
     setDemoAccount(null)
+    setSelectedReport(null)
     setSelectedId(null)
     setActiveTab({ type: 'sent' })
   }
@@ -675,12 +807,14 @@ function App() {
         demo={isDemo}
         accountAddress={account?.demoAddress}
         isAdmin={isAdmin}
-        demoAdminActive={adminView}
+        demoAdminActive={adminView === 'demo'}
         onOpenDemoAdmin={openDemoAdmin}
+        reportsActive={adminView === 'reports'}
+        onOpenReports={openReports}
         onCompose={() => openCompose()}
       />
 
-      {adminView ? (
+      {adminView === 'demo' ? (
         demoAccount ? (
           <DemoAccountEmails
             account={demoAccount}
@@ -700,6 +834,11 @@ function App() {
             }}
           />
         )
+      ) : adminView === 'reports' ? (
+        <ReportsList
+          selectedReportId={selectedReport?.id ?? null}
+          onSelect={setSelectedReport}
+        />
       ) : (
         <EmailList
           key={
@@ -714,11 +853,17 @@ function App() {
       )}
 
       <main className="main">
-        {selectedId ? (
+        {adminView === 'reports' ? (
+          selectedReport ? (
+            <ReportView report={selectedReport} />
+          ) : (
+            <p className="muted pad">Wybierz zgłoszenie.</p>
+          )
+        ) : selectedId ? (
           <EmailView id={selectedId} onReply={openCompose} />
         ) : (
           <p className="muted pad">
-            {adminView && !demoAccount
+            {adminView === 'demo' && !demoAccount
               ? 'Wybierz konto demo.'
               : 'Wybierz maila z listy.'}
           </p>

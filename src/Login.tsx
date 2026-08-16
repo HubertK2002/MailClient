@@ -39,17 +39,16 @@ const REGISTER = gql`
 `
 
 export default function Login({
-  mode,
+  canRegister,
   demoDomain,
   demoPrefix,
   onLoggedIn,
 }: {
-  mode: string
+  canRegister: boolean
   demoDomain: string | null
   demoPrefix: string | null
   onLoggedIn: () => void
 }) {
-  const isDemo = mode === 'demo'
   const [view, setView] = useState<'login' | 'register'>('login')
 
   // wspólne pola logowania
@@ -111,8 +110,8 @@ export default function Login({
 
   const busy = loginState.fetching || unlockState.fetching || regState.fetching
 
-  // --- Ekran rejestracji (tylko demo) ---
-  if (isDemo && view === 'register') {
+  // --- Ekran rejestracji konta demo (jeśli włączona) ---
+  if (canRegister && view === 'register') {
     return (
       <div className="login-wrap">
         <form className="login-card" onSubmit={submitRegister}>
@@ -236,7 +235,7 @@ export default function Login({
           </button>
         )}
 
-        {isDemo && !locked && (
+        {canRegister && !locked && (
           <button type="button" className="link" onClick={() => setView('register')}>
             Nie masz konta? Załóż testowe →
           </button>
