@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery, gql } from 'urql'
+import { useQuery, useMutation, gql } from 'urql'
 import Login from './Login'
 import Compose from './Compose'
 import { getToken, clearToken } from './auth'
@@ -122,6 +122,12 @@ const ME_QUERY = gql`
       type
       demoAddress
     }
+  }
+`
+
+const LOGOUT_MUTATION = gql`
+  mutation Logout {
+    logout
   }
 `
 
@@ -707,6 +713,8 @@ function App() {
   const mailboxes = isAdmin ? (mbResult.data?.mailboxes ?? []) : []
   const allAddresses = mailboxes.map((m) => m.address)
 
+  const [, doLogout] = useMutation(LOGOUT_MUTATION)
+
   if (instRes.fetching) {
     return <p className="muted pad">Ładowanie…</p>
   }
@@ -728,13 +736,17 @@ function App() {
   }
 
   const logout = () => {
-    clearToken()
-    setSelectedId(null)
-    setActiveTab({ type: 'all' })
-    setAdminView(null)
-    setDemoAccount(null)
-    setSelectedReport(null)
-    setAuthed(false)
+    // Najpierw unieważnij token na serwerze (żądanie niesie jeszcze aktualny token),
+    // dopiero potem wyczyść stan lokalny.
+    doLogout({}).finally(() => {
+      clearToken()
+      setSelectedId(null)
+      setActiveTab({ type: 'all' })
+      setAdminView(null)
+      setDemoAccount(null)
+      setSelectedReport(null)
+      setAuthed(false)
+    })
   }
 
   const toggleNav = () => {
