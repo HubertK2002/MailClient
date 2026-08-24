@@ -57,6 +57,7 @@ export default function Compose({
   fixedFrom,
   initialTo,
   initialSubject,
+  initialFrom,
   onClose,
   onSent,
 }: {
@@ -64,10 +65,11 @@ export default function Compose({
   fixedFrom: string | null
   initialTo?: string
   initialSubject?: string
+  initialFrom?: string
   onClose: () => void
   onSent: () => void
 }) {
-  const [from, setFrom] = useState(fixedFrom ?? fromOptions[0] ?? '')
+  const [from, setFrom] = useState(fixedFrom ?? initialFrom ?? fromOptions[0] ?? '')
   const [to, setTo] = useState(initialTo ?? '')
   const [subject, setSubject] = useState(initialSubject ?? '')
   const [body, setBody] = useState('')

@@ -409,7 +409,7 @@ function EmailView({
   onReply,
 }: {
   id: string
-  onReply: (init: { to: string; subject: string }) => void
+  onReply: (init: { to: string; subject: string; recipients: string[] }) => void
 }) {
   const [result] = useQuery<{ email: EmailDetail | null }>({
     query: EMAIL_QUERY,
@@ -438,6 +438,7 @@ function EmailView({
                   subject: email.subject?.startsWith('Re:')
                     ? email.subject
                     : `Re: ${email.subject ?? ''}`,
+                  recipients: email.to,
                 })
               }
             >
@@ -680,9 +681,11 @@ function App() {
   const [adminView, setAdminView] = useState<'demo' | 'reports' | null>(null)
   const [demoAccount, setDemoAccount] = useState<DemoAccount | null>(null)
   const [selectedReport, setSelectedReport] = useState<AbuseReport | null>(null)
-  const [composing, setComposing] = useState<{ to?: string; subject?: string } | null>(
-    null,
-  )
+  const [composing, setComposing] = useState<{
+    to?: string
+    subject?: string
+    from?: string
+  } | null>(null)
 
   const [instRes] = useQuery<{
     instance: {
@@ -794,8 +797,15 @@ function App() {
   const fromOptions = mailboxes.map((m) => m.address)
   const fixedFrom = isDemo ? (account?.demoAddress ?? null) : null
 
-  const openCompose = (init: { to?: string; subject?: string } = {}) => {
+  const openCompose = (init: { to?: string; subject?: string; from?: string } = {}) => {
     setComposing(init)
+  }
+
+  // Odpowiedź: nadawcą jest adres, na który przyszedł oryginał (jeśli to jedna
+  // ze skrzynek admina), a nie domyślny adres.
+  const handleReply = (init: { to: string; subject: string; recipients: string[] }) => {
+    const from = init.recipients.find((r) => fromOptions.includes(r))
+    openCompose({ to: init.to, subject: init.subject, from })
   }
 
   const onSent = () => {
@@ -872,7 +882,7 @@ function App() {
             <p className="muted pad">Wybierz zgłoszenie.</p>
           )
         ) : selectedId ? (
-          <EmailView id={selectedId} onReply={openCompose} />
+          <EmailView id={selectedId} onReply={handleReply} />
         ) : (
           <p className="muted pad">
             {adminView === 'demo' && !demoAccount
@@ -888,6 +898,7 @@ function App() {
           fixedFrom={fixedFrom}
           initialTo={composing.to}
           initialSubject={composing.subject}
+          initialFrom={composing.from}
           onClose={() => setComposing(null)}
           onSent={onSent}
         />
