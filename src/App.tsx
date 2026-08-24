@@ -21,6 +21,7 @@ type EmailListItem = {
   subject: string | null
   receivedAt: string
   direction: string
+  readAt: string | null
   attachments: { id: string }[]
 }
 
@@ -89,11 +90,18 @@ const EMAILS_QUERY = gql`
         subject
         receivedAt
         direction
+        readAt
         attachments {
           id
         }
       }
     }
+  }
+`
+
+const MARK_READ = gql`
+  mutation MarkRead($id: ID!) {
+    markRead(id: $id)
   }
 `
 
@@ -332,12 +340,14 @@ function EmailList({
   allAddresses,
   selectedId,
   onSelect,
+  markedRead,
 }: {
   title: string
   activeTab: ActiveTab
   allAddresses: string[]
   selectedId: string | null
   onSelect: (id: string) => void
+  markedRead: Set<string>
 }) {
   const [search, setSearch] = useState('')
   const isSent = activeTab.type === 'sent'
@@ -373,14 +383,21 @@ function EmailList({
       {error && <p className="error pad">Błąd: {error.message}</p>}
 
       <ul className="list">
-        {data?.emails.data.map((email) => (
+        {data?.emails.data.map((email) => {
+          const unread = !email.readAt && !markedRead.has(email.id)
+          return (
           <li
             key={email.id}
-            className={email.id === selectedId ? 'item active' : 'item'}
+            className={
+              'item' +
+              (email.id === selectedId ? ' active' : '') +
+              (unread ? ' unread' : '')
+            }
             onClick={() => onSelect(email.id)}
           >
             <div className="item-top">
               <span className="from">
+                {unread && <span className="unread-dot" title="Nieprzeczytana" />}
                 {isSent ? `do: ${email.to.join(', ')}` : email.from}
               </span>
               <span className="date">{formatDate(email.receivedAt)}</span>
@@ -395,7 +412,8 @@ function EmailList({
               )}
             </div>
           </li>
-        ))}
+          )
+        })}
         {data && data.emails.data.length === 0 && (
           <li className="muted item">Brak maili.</li>
         )}
@@ -674,6 +692,7 @@ const NAV_COLLAPSED_KEY = 'nav_collapsed'
 function App() {
   const [authed, setAuthed] = useState<boolean>(() => !!getToken())
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [readIds, setReadIds] = useState<Set<string>>(() => new Set())
   const [activeTab, setActiveTab] = useState<ActiveTab>({ type: 'all' })
   const [collapsed, setCollapsed] = useState<boolean>(
     () => localStorage.getItem(NAV_COLLAPSED_KEY) === '1',
@@ -717,6 +736,7 @@ function App() {
   const allAddresses = mailboxes.map((m) => m.address)
 
   const [, doLogout] = useMutation(LOGOUT_MUTATION)
+  const [, doMarkRead] = useMutation(MARK_READ)
 
   if (instRes.fetching) {
     return <p className="muted pad">Ładowanie…</p>
@@ -808,6 +828,15 @@ function App() {
     openCompose({ to: init.to, subject: init.subject, from })
   }
 
+  // Otwarcie maila = oznaczenie jako przeczytany (lokalnie od razu + na serwerze).
+  const openEmail = (id: string) => {
+    setSelectedId(id)
+    if (!readIds.has(id)) {
+      setReadIds((prev) => new Set(prev).add(id))
+      doMarkRead({ id })
+    }
+  }
+
   const onSent = () => {
     setComposing(null)
     setAdminView(null)
@@ -870,7 +899,8 @@ function App() {
           activeTab={activeTab}
           allAddresses={allAddresses}
           selectedId={selectedId}
-          onSelect={setSelectedId}
+          onSelect={openEmail}
+          markedRead={readIds}
         />
       )}
 

@@ -218,6 +218,28 @@
   color: var(--accent);
 }
 
+/* Nieprzeczytane — pogrubione + kropka akcentu */
+.item.unread .from {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.item.unread .subject {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.unread-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-right: 6px;
+  vertical-align: middle;
+  flex: 0 0 auto;
+}
+
 /* --- Panel czytania --- */
 .main {
   overflow-y: auto;
