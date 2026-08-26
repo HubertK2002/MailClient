@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, gql } from 'urql'
 import Login from './Login'
 import Compose from './Compose'
+import FolderManager from './FolderManager'
 import { getToken, clearToken } from './auth'
 import './App.css'
 
@@ -43,6 +44,14 @@ type Mailbox = {
   address: string
 }
 
+type Folder = {
+  id: string
+  label: string
+  field: string // 'from' | 'to'
+  pattern: string
+  priority: number
+}
+
 type DemoAccount = {
   id: string
   address: string
@@ -61,10 +70,10 @@ type AbuseReport = {
   createdAt: string
 }
 
-// Aktywna skrzynka: wszystkie / konkretny adres / pozostałe / wysłane.
+// Aktywna skrzynka: wszystkie / zakładka / pozostałe / wysłane.
 type ActiveTab =
   | { type: 'all' }
-  | { type: 'address'; address: string }
+  | { type: 'folder'; folderId: string }
   | { type: 'others' }
   | { type: 'sent' }
 
@@ -72,15 +81,15 @@ type ActiveTab =
 const EMAILS_QUERY = gql`
   query Emails(
     $search: String
-    $recipient: String
-    $recipientNotIn: [String!]
+    $folderId: ID
+    $others: Boolean
     $direction: String
   ) {
     emails(
       first: 50
       search: $search
-      recipient: $recipient
-      recipientNotIn: $recipientNotIn
+      folderId: $folderId
+      others: $others
       direction: $direction
     ) {
       data {
@@ -110,6 +119,18 @@ const MAILBOXES_QUERY = gql`
     mailboxes {
       label
       address
+    }
+  }
+`
+
+const FOLDERS_QUERY = gql`
+  query Folders {
+    folders {
+      id
+      label
+      field
+      pattern
+      priority
     }
   }
 `
@@ -209,13 +230,13 @@ function formatDate(value: string): string {
 
 function sameTab(a: ActiveTab, b: ActiveTab): boolean {
   if (a.type !== b.type) return false
-  if (a.type === 'address' && b.type === 'address') return a.address === b.address
+  if (a.type === 'folder' && b.type === 'folder') return a.folderId === b.folderId
   return true
 }
 
 // --- Pionowe, zwijane menu skrzynek (lewa kolumna) ---
 function MailboxNav({
-  mailboxes,
+  folders,
   active,
   onSelect,
   collapsed,
@@ -229,8 +250,9 @@ function MailboxNav({
   reportsActive,
   onOpenReports,
   onCompose,
+  onManageFolders,
 }: {
-  mailboxes: Mailbox[]
+  folders: Folder[]
   active: ActiveTab
   onSelect: (tab: ActiveTab) => void
   collapsed: boolean
@@ -244,6 +266,7 @@ function MailboxNav({
   reportsActive: boolean
   onOpenReports: () => void
   onCompose: () => void
+  onManageFolders: () => void
 }) {
   const item = (tab: ActiveTab, badge: string, label: string) => (
     <button
@@ -287,18 +310,29 @@ function MailboxNav({
       </button>
 
       <div className="nav-items">
-        {/* W trybie demo konto ma jedną skrzynkę — bez zakładek adresów. */}
+        {/* W trybie demo konto ma jedną skrzynkę — bez zakładek. */}
         {item({ type: 'all' }, '📥', demo ? 'Skrzynka' : 'Wszystkie')}
         {!demo &&
-          mailboxes.map((m) =>
+          folders.map((f) =>
             item(
-              { type: 'address', address: m.address },
-              m.label.charAt(0).toUpperCase(),
-              m.label,
+              { type: 'folder', folderId: f.id },
+              f.label.charAt(0).toUpperCase(),
+              f.label,
             ),
           )}
         {!demo && item({ type: 'others' }, '📂', 'Pozostałe')}
         {item({ type: 'sent' }, '📤', 'Wysłane')}
+        {isAdmin && (
+          <button
+            type="button"
+            className="nav-manage"
+            onClick={onManageFolders}
+            title={collapsed ? 'Zarządzaj zakładkami' : undefined}
+          >
+            <span className="nav-badge">⚙</span>
+            {!collapsed && <span className="nav-label">Zakładki…</span>}
+          </button>
+        )}
 
         {/* Osobna sekcja admina — oddzielona od skrzynki. */}
         {isAdmin && (
@@ -337,14 +371,12 @@ function MailboxNav({
 function EmailList({
   title,
   activeTab,
-  allAddresses,
   selectedId,
   onSelect,
   markedRead,
 }: {
   title: string
   activeTab: ActiveTab
-  allAddresses: string[]
   selectedId: string | null
   onSelect: (id: string) => void
   markedRead: Set<string>
@@ -356,8 +388,8 @@ function EmailList({
     query: EMAILS_QUERY,
     variables: {
       search: search || null,
-      recipient: activeTab.type === 'address' ? activeTab.address : null,
-      recipientNotIn: activeTab.type === 'others' ? allAddresses : null,
+      folderId: activeTab.type === 'folder' ? activeTab.folderId : null,
+      others: activeTab.type === 'others' ? true : null,
       direction: isSent ? 'outbound' : 'inbound',
     },
     // Zawsze odświeżaj z sieci, żeby świeżo wysłany mail od razu był w „Wysłanych".
@@ -728,12 +760,21 @@ function App() {
   const isAdmin = account?.type === 'admin'
   const isDemo = account?.type === 'demo'
 
+  // Adresy nadawcze (do „Od" przy wysyłce) — tylko dla admina.
   const [mbResult] = useQuery<{ mailboxes: Mailbox[] }>({
     query: MAILBOXES_QUERY,
-    pause: !isAdmin, // zakładki adresów tylko dla admina
+    pause: !isAdmin,
   })
   const mailboxes = isAdmin ? (mbResult.data?.mailboxes ?? []) : []
-  const allAddresses = mailboxes.map((m) => m.address)
+
+  // Zakładki (foldery) — źródło zakładek w menu (tylko admin).
+  const [folderRes, refetchFolders] = useQuery<{ folders: Folder[] }>({
+    query: FOLDERS_QUERY,
+    pause: !isAdmin,
+  })
+  const folders = isAdmin ? (folderRes.data?.folders ?? []) : []
+
+  const [managingFolders, setManagingFolders] = useState(false)
 
   const [, doLogout] = useMutation(LOGOUT_MUTATION)
   const [, doMarkRead] = useMutation(MARK_READ)
@@ -811,8 +852,7 @@ function App() {
           ? 'Wszystkie'
           : activeTab.type === 'others'
             ? 'Pozostałe'
-            : (mailboxes.find((m) => m.address === activeTab.address)?.label ??
-              activeTab.address)
+            : (folders.find((f) => f.id === activeTab.folderId)?.label ?? 'Zakładka')
 
   const fromOptions = mailboxes.map((m) => m.address)
   const fixedFrom = isDemo ? (account?.demoAddress ?? null) : null
@@ -849,7 +889,7 @@ function App() {
   return (
     <div className={collapsed ? 'app nav-collapsed' : 'app'}>
       <MailboxNav
-        mailboxes={mailboxes}
+        folders={folders}
         active={activeTab}
         onSelect={selectTab}
         collapsed={collapsed}
@@ -863,6 +903,7 @@ function App() {
         reportsActive={adminView === 'reports'}
         onOpenReports={openReports}
         onCompose={() => openCompose()}
+        onManageFolders={() => setManagingFolders(true)}
       />
 
       {adminView === 'demo' ? (
@@ -893,11 +934,10 @@ function App() {
       ) : (
         <EmailList
           key={
-            activeTab.type === 'address' ? `addr:${activeTab.address}` : activeTab.type
+            activeTab.type === 'folder' ? `folder:${activeTab.folderId}` : activeTab.type
           }
           title={title}
           activeTab={activeTab}
-          allAddresses={allAddresses}
           selectedId={selectedId}
           onSelect={openEmail}
           markedRead={readIds}
@@ -931,6 +971,14 @@ function App() {
           initialFrom={composing.from}
           onClose={() => setComposing(null)}
           onSent={onSent}
+        />
+      )}
+
+      {managingFolders && (
+        <FolderManager
+          folders={folders}
+          onClose={() => setManagingFolders(false)}
+          onChanged={() => refetchFolders({ requestPolicy: 'network-only' })}
         />
       )}
     </div>
