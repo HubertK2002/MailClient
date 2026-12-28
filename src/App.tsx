@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useMutation, gql } from 'urql'
 import Login from './Login'
 import Compose from './Compose'
@@ -732,11 +732,14 @@ function App() {
   const [adminView, setAdminView] = useState<'demo' | 'reports' | null>(null)
   const [demoAccount, setDemoAccount] = useState<DemoAccount | null>(null)
   const [selectedReport, setSelectedReport] = useState<AbuseReport | null>(null)
-  const [composing, setComposing] = useState<{
+  const nextDraft = useRef(0)
+  const [activeDraft, setActiveDraft] = useState<string | null>(null)
+  const [drafts, setDrafts] = useState<{
+    id: string
     to?: string
     subject?: string
     from?: string
-  } | null>(null)
+  }[]>([])
 
   const [instRes] = useQuery<{
     instance: {
@@ -858,7 +861,14 @@ function App() {
   const fixedFrom = isDemo ? (account?.demoAddress ?? null) : null
 
   const openCompose = (init: { to?: string; subject?: string; from?: string } = {}) => {
-    setComposing(init)
+    const id = String(nextDraft.current++)
+    setDrafts(prev => [...prev, { ...init, id }])
+    setActiveDraft(id)
+  }
+
+  const closeDraft = (id: string) => {
+    setDrafts(prev => prev.filter(draft => draft.id !== id))
+    setActiveDraft(current => current === id ? null : current)
   }
 
   // Odpowiedź: nadawcą jest adres, na który przyszedł oryginał (jeśli to jedna
@@ -878,7 +888,6 @@ function App() {
   }
 
   const onSent = () => {
-    setComposing(null)
     setAdminView(null)
     setDemoAccount(null)
     setSelectedReport(null)
@@ -962,17 +971,26 @@ function App() {
         )}
       </main>
 
-      {composing && (
-        <Compose
-          fromOptions={fromOptions}
-          fixedFrom={fixedFrom}
-          initialTo={composing.to}
-          initialSubject={composing.subject}
-          initialFrom={composing.from}
-          onClose={() => setComposing(null)}
-          onSent={onSent}
-        />
-      )}
+      <div className="drafts">
+        {drafts.map(draft => (
+          <Compose
+            key={draft.id}
+            fromOptions={fromOptions}
+            fixedFrom={fixedFrom}
+            initialTo={draft.to}
+            initialSubject={draft.subject}
+            initialFrom={draft.from}
+            minimized={activeDraft !== draft.id}
+            onMinimize={() => setActiveDraft(null)}
+            onRestore={() => setActiveDraft(draft.id)}
+            onClose={() => closeDraft(draft.id)}
+            onSent={() => {
+              closeDraft(draft.id)
+              onSent()
+            }}
+          />
+        ))}
+      </div>
 
       {managingFolders && (
         <FolderManager

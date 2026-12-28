@@ -169,3 +169,73 @@
 .compose-file-x:hover {
   color: var(--danger);
 }
+
+.drafts {
+  position: fixed;
+  bottom: 12px;
+  right: 12px;
+  max-width: calc(100vw - 24px);
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  z-index: 100;
+}
+
+.draft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(280px, 85vw);
+  flex-shrink: 0;
+  background: var(--accent);
+  color: white;
+  padding: 12px 16px;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.draft strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compose-overlay[hidden] { display: none; }
+.compose { overflow-y: auto; }
+.compose-head h2 { margin-right: auto; }
+.compose-row input, .compose-row select { min-width: 0; }
+
+.compose-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: -6px;
+}
+
+.compose-tools button {
+  background: var(--bg-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  min-width: 32px;
+  height: 32px;
+  cursor: pointer;
+}
+
+.compose-tools button:hover { background: var(--bg-hover); }
+
+.compose-body {
+  min-height: 100px;
+  height: 190px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.compose-body:empty::before {
+  content: 'Treść wiadomości…';
+  color: var(--text-muted);
+  pointer-events: none;
+}
