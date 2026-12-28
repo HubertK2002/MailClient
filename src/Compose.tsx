@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, gql } from 'urql'
+import { messageHtml } from './messageHtml'
 import './Compose.css'
 
 type SendResult = { status: 'ok' | 'error'; message: string | null }
@@ -63,18 +64,6 @@ const formats = [
   ['insertOrderedList', 'Lista numerowana', '1. ≡'],
   ['removeFormat', 'Usuń formatowanie tekstu', 'Tx'],
 ] as const
-
-function formattedBody(editor: HTMLElement) {
-  const copy = editor.cloneNode(true) as HTMLElement
-  for (const node of copy.querySelectorAll('*')) {
-    if (!node.matches('b,strong,i,em,u,s,strike,div,p,ul,ol,li,br')) {
-      node.replaceWith(...node.childNodes)
-      continue
-    }
-    for (const name of node.getAttributeNames()) node.removeAttribute(name)
-  }
-  return copy.innerHTML
-}
 
 export default function Compose({
   fromOptions,
@@ -150,7 +139,7 @@ export default function Compose({
       field.focus()
       return setMessage('Wpisz treść wiadomości.')
     }
-    const htmlBody = formattedBody(field)
+    const htmlBody = messageHtml(field.innerHTML)
     const recipients = to
       .split(',')
       .map((s) => s.trim())
@@ -265,6 +254,8 @@ export default function Compose({
             onDrop={e => e.preventDefault()}
             onPaste={e => {
               e.preventDefault()
+              const html = messageHtml(e.clipboardData.getData('text/html'))
+              if (html.trim() && document.execCommand('insertHTML', false, html)) return
               document.execCommand('insertText', false, e.clipboardData.getData('text/plain'))
             }}
           />
