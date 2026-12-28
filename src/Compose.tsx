@@ -102,6 +102,8 @@ export default function Compose({
   const [from, setFrom] = useState(fixedFrom ?? initialFrom ?? fromOptions[0] ?? '')
   const [to, setTo] = useState(initialTo ?? '')
   const [subject, setSubject] = useState(initialSubject ?? '')
+  const [maximized, setMaximized] = useState(false)
+  const sizeLabel = maximized ? 'Przywróć rozmiar okna' : 'Maksymalizuj'
   const editor = useRef<HTMLDivElement>(null)
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [message, setMessage] = useState<string | null>(null)
@@ -183,12 +185,24 @@ export default function Compose({
           ↗
         </button>
       )}
-      <div className="compose-overlay" hidden={minimized} onClick={onMinimize}
+      <div className={maximized ? 'compose-overlay maximized' : 'compose-overlay'} hidden={minimized} onClick={onMinimize}
         onKeyDown={e => { if (e.key === 'Escape') onMinimize() }}>
         <form className="compose" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
           <div className="compose-head">
             <h2>Nowa wiadomość</h2>
             <button type="button" className="compose-x" onClick={onMinimize} title="Minimalizuj" aria-label="Minimalizuj">−</button>
+            <button
+              type="button"
+              className="compose-x"
+              onClick={() => setMaximized(current => !current)}
+              title={sizeLabel}
+              aria-label={sizeLabel}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+                {maximized && <path d="M5 5V2h9v9h-3" />}
+                <rect x="2" y={maximized ? 5 : 2} width={maximized ? 9 : 12} height={maximized ? 9 : 12} rx="1" />
+              </svg>
+            </button>
             <button type="button" className="compose-x" disabled={fetching} title="Usuń szkic" aria-label="Usuń szkic"
               onClick={() => {
                 if (window.confirm('Usunąć szkic wraz z załącznikami?')) onClose()

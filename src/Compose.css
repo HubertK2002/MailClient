@@ -239,3 +239,33 @@
   color: var(--text-muted);
   pointer-events: none;
 }
+
+.compose-overlay.maximized {
+  padding: 0;
+}
+
+.maximized .compose {
+  max-width: none;
+  max-height: none;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+}
+
+.maximized .compose-body {
+  flex: 1;
+  resize: none;
+}
+
+.compose-x {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: 6px;
+}
+
+.compose-x:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
