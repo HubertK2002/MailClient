@@ -139,7 +139,7 @@ export default function Compose({
       field.focus()
       return setMessage('Wpisz treść wiadomości.')
     }
-    const htmlBody = messageHtml(field.innerHTML)
+    const htmlBody = messageHtml(field.innerHTML, { outgoing: true })
     const recipients = to
       .split(',')
       .map((s) => s.trim())
